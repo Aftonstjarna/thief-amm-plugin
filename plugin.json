@@ -1,0 +1,39 @@
+{
+  "api_version": 1,
+  "id": "thief_remastered_handler",
+  "name": "Thief: The Dark Project Remastered Handler",
+  "description": "Python game handler for Thief: The Dark Project Remastered with automatic FM/mod .kpf routing, cam_user.cfg mod_path load-order syncing, and Steam/Heroic -local launch checks.",
+  "version": "0.1.0",
+  "author": "Aftonstjarna",
+  "min_manager_version": "2.6.5",
+  "ui": "stdio",
+  "entrypoint": "main.py",
+  "methods": [],
+  "show_in_menu": false,
+  "game_handlers": [
+    "games/thief_remastered.py"
+  ],
+  "settings": [
+    {
+      "key": "manage_mod_path",
+      "label": "Sync cam_user.cfg mod_path on deploy",
+      "description": "Automatically activate and order deployed mods/*.kpf packs in cam_user.cfg based on your AMM modlist priority, while preserving stock retail packs (t1rsfx, thiefee, t1fixed) and manually added entries.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "auto_sort_kpf_on_install",
+      "label": "Auto-route loose .kpf files into mods/ or fms/",
+      "description": "Inspect loose .kpf archives on install: fan missions (campaigninfo.json, fm.cfg, or FM mission files) are routed to fms/, while regular mods are routed to mods/.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "check_local_launch_arg",
+      "label": "Check Steam/Heroic -local launch option",
+      "description": "When mods deploy files under local/ (such as MCM or custom RML menus), check for the -local launch option and add it automatically when Steam is closed.",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}
