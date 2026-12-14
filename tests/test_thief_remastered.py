@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import tempfile
@@ -55,6 +56,7 @@ def _install_amm_stubs() -> None:
     class _StubBaseGame:
         profile_overridable_settings = ("auto_deploy", "archive_invalidation", "prefix_numbering")
         deploy_launch_pending: bool = False
+        mod_folder_strip_prefixes: list[str] = []
         _active_profile_dir: Path | None = None
         _game_path: Path | None = None
         _prefix_path: Path | None = None
@@ -225,6 +227,9 @@ class TestManifestAndContract(unittest.TestCase):
         self.assertTrue(handler_path.is_file())
         self.assertEqual(handler_path.suffix, ".py")
 
+        self.assertEqual(data["version"], "0.1.0")
+        self.assertEqual(len(data["settings"]), 5)
+        self.assertEqual({s["key"] for s in data["settings"]}, set(tr.SETTINGS_DEFAULTS.keys()))
         for setting in data["settings"]:
             self.assertEqual(setting["type"], "boolean")
             self.assertIs(type(setting["default"]), bool)
@@ -252,6 +257,10 @@ class TestManifestAndContract(unittest.TestCase):
             game.set_prefix_path(pfx_dir.parent)
 
             targets = dict(game.get_instance_write_targets())
+            self.assertEqual(
+                targets["Thief Remastered mod config"],
+                pfx_dir / tr.CAM_MOD_INI_REL,
+            )
             self.assertEqual(
                 targets["Thief Remastered config"],
                 pfx_dir / tr.CAM_USER_CFG_REL,
@@ -495,6 +504,427 @@ class TestOrderedModsAndLocalLaunchCheck(unittest.TestCase):
                 game.deploy_launch_pending = True
                 game.post_deploy()
                 self.assertEqual(game.pop_deploy_warnings(), [])
+
+
+class TestCamModIniSync(unittest.TestCase):
+    SAMPLE_INI = (
+        "; comment line preserved\r\n"
+        "uber_mod_path ./ubermods/manual_pack+./res+kpf:/ubermod\r\n"
+        "mod_path kpf:/mods/t1rsfx+kpf:/mods/thiefee+kpf:/mods/t1fixed+workshop:999+*kpf:/mods/manual_off\r\n"
+        "fm_path kpf:/fms\r\n"
+    )
+
+    def test_sync_and_clean_restore_preserves_retail_workshop_and_crlf(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ini = root / "cam_mod.ini"
+            state = root / tr.CAM_MOD_INI_STATE_FILENAME
+            ini.write_bytes(self.SAMPLE_INI.encode("utf-8"))
+
+            ok = tr.sync_cam_mod_ini(
+                ini,
+                state,
+                managed_slugs=["ae_neg", "ae_lgc", "t1fixed"],
+                vip_slugs=["ae_neg"],
+                disabled_slugs=["camp_only", "ae_neg"],
+            )
+            self.assertTrue(ok)
+            written = ini.read_bytes().decode("utf-8")
+            self.assertIn("\r\n", written)
+            lines = written.splitlines()
+            self.assertEqual(lines[0], "; comment line preserved")
+            self.assertEqual(
+                lines[1],
+                "uber_mod_path kpf:/mods/ae_neg+./ubermods/manual_pack+./res+kpf:/ubermod",
+            )
+            self.assertEqual(
+                lines[2],
+                "mod_path kpf:/mods/ae_neg+kpf:/mods/ae_lgc+*kpf:/mods/camp_only+kpf:/mods/t1rsfx+kpf:/mods/thiefee+kpf:/mods/t1fixed+workshop:999+*kpf:/mods/manual_off",
+            )
+
+            restored = tr.restore_cam_mod_ini(ini, state)
+            self.assertTrue(restored)
+            self.assertEqual(ini.read_bytes().decode("utf-8"), self.SAMPLE_INI)
+            self.assertFalse(state.exists())
+
+    def test_restore_preserves_external_manual_edits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ini = root / "cam_mod.ini"
+            state = root / tr.CAM_MOD_INI_STATE_FILENAME
+            ini.write_text(
+                "uber_mod_path ./res+kpf:/ubermod\n"
+                "mod_path kpf:/mods/t1rsfx+kpf:/mods/thiefee\n",
+                encoding="utf-8",
+            )
+            tr.sync_cam_mod_ini(
+                ini,
+                state,
+                managed_slugs=["ae_lgc"],
+                vip_slugs=["ae_neg"],
+            )
+            # Simulate user adding a manual VIP folder and toggling a retail pack in-game.
+            ini.write_text(
+                "uber_mod_path kpf:/mods/ae_neg+./ubermods/user_tx+./res+kpf:/ubermod\n"
+                "mod_path kpf:/mods/ae_lgc+*kpf:/mods/t1rsfx+kpf:/mods/thiefee+kpf:/mods/user_pack\n",
+                encoding="utf-8",
+            )
+
+            tr.restore_cam_mod_ini(ini, state)
+            self.assertEqual(
+                ini.read_text(encoding="utf-8"),
+                "uber_mod_path ./ubermods/user_tx+./res+kpf:/ubermod\n"
+                "mod_path *kpf:/mods/t1rsfx+kpf:/mods/thiefee+kpf:/mods/user_pack\n",
+            )
+
+    def test_warns_on_kex_limits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ini = root / "cam_mod.ini"
+            state = root / tr.CAM_MOD_INI_STATE_FILENAME
+            ini.write_text("uber_mod_path ./res+kpf:/ubermod\nmod_path kpf:/mods/t1rsfx\n", encoding="utf-8")
+
+            many_mods = [f"mod_{idx:02d}" for idx in range(60)]
+            many_vip = [f"vip_long_name_pack_{idx:02d}" for idx in range(15)]
+            logs: list[str] = []
+            tr.sync_cam_mod_ini(
+                ini,
+                state,
+                managed_slugs=many_mods,
+                vip_slugs=many_vip,
+                log_fn=logs.append,
+            )
+            joined = "\n".join(logs)
+            self.assertIn("KEX limit is 255", joined)
+            self.assertIn("limit is 63", joined)
+
+
+class TestSeparatorsRisksAndCampaignDiscovery(unittest.TestCase):
+    def test_parse_separator_directive(self) -> None:
+        self.assertEqual(tr.parse_separator_directive("[VIP]"), ("vip", None))
+        self.assertEqual(tr.parse_separator_directive("VIP_separator"), ("vip", None))
+        self.assertEqual(tr.parse_separator_directive("[VIP Overrides]"), ("vip", None))
+        self.assertEqual(
+            tr.parse_separator_directive("[Campaign: The Black Parade]_separator"),
+            ("campaign", "The Black Parade"),
+        )
+        self.assertEqual(
+            tr.parse_separator_directive("FM: thief-ttm_separator"),
+            ("campaign", "thief-ttm"),
+        )
+        self.assertEqual(
+            tr.parse_separator_directive("[VIP: The Black Parade]"),
+            ("campaign_vip", "The Black Parade"),
+        )
+        self.assertEqual(
+            tr.parse_separator_directive("Campaign VIP: Endless Rain_separator"),
+            ("campaign_vip", "Endless Rain"),
+        )
+        self.assertEqual(tr.parse_separator_directive("Graphics_separator"), ("normal", None))
+
+    def test_inspect_kpf_vip_risks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            static_kpf = _make_kpf(
+                root / "ae_neg.kpf",
+                {"modinfo.json": b"{}", "materials/enemy.mtl": b"// asset"},
+            )
+            script_kpf = _make_kpf(
+                root / "scripted.kpf",
+                {
+                    "modinfo.json": b"{}",
+                    "dbmods/miss1.mis/patch.dml": b"DML1",
+                    "sq_scripts/init.nut": b"print(1);",
+                },
+            )
+            self.assertEqual(tr.inspect_kpf_vip_risks(static_kpf), [])
+            self.assertEqual(
+                tr.inspect_kpf_vip_risks(script_kpf),
+                ["dbmods/miss1.mis/patch.dml", "sq_scripts/init.nut"],
+            )
+            self.assertEqual(tr.inspect_kpf_vip_risks(root / "missing.kpf"), [])
+
+    def test_discover_installed_campaigns_base_fms_and_workshop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            steamapps = Path(tmp) / "steamapps"
+            game_root = steamapps / "common/Thief The Dark Project Remastered"
+            game_root.mkdir(parents=True)
+            _make_kpf(
+                game_root / "thief.kpf",
+                {"campaigninfo.json": json.dumps({"title": "Thief: The Dark Project"}).encode("utf-8")},
+            )
+            _make_kpf(
+                game_root / "fms/thief-ttm.kpf",
+                {"campaigninfo.json": json.dumps({"title": "The Tarnished Mirror"}).encode("utf-8")},
+            )
+            workshop_item = steamapps / "workshop/content/4200960/3456789012"
+            workshop_item.mkdir(parents=True)
+            _make_kpf(
+                workshop_item / "blackparade.kpf",
+                {"campaigninfo.json": json.dumps({"title": "The Black Parade"}).encode("utf-8")},
+            )
+
+            campaigns = tr.discover_installed_campaigns(game_root)
+            ids = {c["id"]: c for c in campaigns}
+            self.assertIn("base:thief.kpf", ids)
+            self.assertIn("local:thief-ttm.kpf", ids)
+            self.assertIn("fms/thief-ttm.kpf", ids["local:thief-ttm.kpf"]["aliases"])
+            self.assertIn("the tarnished mirror", ids["local:thief-ttm.kpf"]["aliases"])
+            self.assertIn("workshop:3456789012", ids)
+            self.assertIn("the black parade", ids["workshop:3456789012"]["aliases"])
+
+
+class TestSharedLuaHook(unittest.TestCase):
+    def _sample_plan(self) -> dict:
+        return {
+            "default_active": ["ae_neg", "ae_lgc"],
+            "default_vip": ["ae_neg"],
+            "campaign_plans": {
+                "the black parade": {
+                    "active": ["ae_neg", "tbp_ptbr", "ae_lgc"],
+                    "vip": ["ae_neg", "tbp_ptbr"],
+                }
+            },
+            "all_managed": ["ae_neg", "tbp_ptbr", "ae_lgc"],
+            "disabled_on_boot": ["tbp_ptbr"],
+            "known_campaigns": ["thief: the dark project", "the black parade"],
+            "vip_kpf_paths": {},
+        }
+
+    def test_merge_strip_and_render_contract(self) -> None:
+        block = tr.render_shared_lua_hook(self._sample_plan())
+        self.assertIn(tr.LUA_HOOK_BEGIN, block)
+        self.assertIn(tr.LUA_HOOK_END, block)
+        self.assertIn("thief._vip_register_provider", block)
+        self.assertIn("thief._vip_apply", block)
+        self.assertIn("thief.select_campaign", block)
+        self.assertIn("main.on_show", block)
+        self.assertIn('"the black parade"', block)
+        self.assertIn('"kpf:/mods/tbp_ptbr"', block)
+
+        foreign = "-- third party bridge before\nprint('before')\n"
+        merged = tr.merge_lua_hook_text(foreign, block)
+        self.assertTrue(merged.startswith("-- third party bridge before"))
+        self.assertEqual(merged.count(tr.LUA_HOOK_BEGIN), 1)
+        # Re-merging replaces cleanly without duplicating markers.
+        merged2 = tr.merge_lua_hook_text(merged + "\n-- trailing hook\n", block)
+        self.assertEqual(merged2.count(tr.LUA_HOOK_BEGIN), 1)
+        self.assertIn("-- trailing hook", merged2)
+
+        stripped, found = tr.strip_lua_hook_text(merged2)
+        self.assertTrue(found)
+        self.assertNotIn(tr.LUA_HOOK_BEGIN, stripped)
+        self.assertIn("print('before')", stripped)
+        self.assertIn("-- trailing hook", stripped)
+
+    def test_install_breaks_hardlink_preserves_mcm_and_cleans_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            staging_lua = root / "staging/local/menu/lua/modscript.lua"
+            staging_lua.parent.mkdir(parents=True)
+            staging_text = "-- Foreign modscript hook\nthief._foreign_loaded = true\n"
+            staging_lua.write_text(staging_text, encoding="utf-8")
+
+            game_root = root / "game"
+            target_lua = game_root / tr.LUA_HOOK_REL
+            target_lua.parent.mkdir(parents=True)
+            os.link(staging_lua, target_lua)
+
+            # MCM files sit alongside modscript.lua inside local/menu/
+            (game_root / "local/menu/main.rml").write_text("<rml/>", encoding="utf-8")
+            (game_root / "local/menu/mcm.rml").write_text("<rml/>", encoding="utf-8")
+            (game_root / "local/menu/lua/mcm_store.lua").write_text("mcm_store = {}", encoding="utf-8")
+
+            state = root / tr.LUA_HOOK_STATE_FILENAME
+            tr.install_shared_lua_hook(game_root, state, self._sample_plan())
+
+            # Hardlinked staging file must stay completely untouched!
+            self.assertEqual(staging_lua.read_text(encoding="utf-8"), staging_text)
+            self.assertIn("-- Foreign modscript hook", target_lua.read_text(encoding="utf-8"))
+            self.assertIn(tr.LUA_HOOK_BEGIN, target_lua.read_text(encoding="utf-8"))
+
+            tr.remove_shared_lua_hook(game_root, state)
+            self.assertEqual(target_lua.read_text(encoding="utf-8"), staging_text)
+            self.assertTrue((game_root / "local/menu/mcm.rml").is_file())
+            self.assertFalse(state.exists())
+
+            # Fresh install with no prior file deletes modscript.lua and empty dirs on removal.
+            fresh_root = root / "fresh_game"
+            fresh_root.mkdir()
+            fresh_state = root / "fresh_lua_state.json"
+            tr.install_shared_lua_hook(fresh_root, fresh_state, self._sample_plan())
+            self.assertTrue((fresh_root / tr.LUA_HOOK_REL).is_file())
+            tr.remove_shared_lua_hook(fresh_root, fresh_state)
+            self.assertFalse((fresh_root / tr.LUA_HOOK_REL).exists())
+            self.assertFalse((fresh_root / "local").exists())
+
+
+class TestEndToEndDeployAndRestore(unittest.TestCase):
+    def test_deploy_post_deploy_and_restore_with_vip_and_campaign_separators(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            steamapps = root / "steamapps"
+            game_root = steamapps / "common/Thief The Dark Project Remastered"
+            staging = root / "staging"
+            profile_dir = staging / "profiles/default"
+            pfx_dir = root / "compatdata/4200960/pfx"
+            cfg_dir = pfx_dir / tr.SAVED_GAMES_REL
+
+            (game_root / "mods").mkdir(parents=True)
+            (game_root / "fms").mkdir(parents=True)
+            (staging / "mods").mkdir(parents=True)
+            profile_dir.mkdir(parents=True)
+            cfg_dir.mkdir(parents=True)
+
+            _make_kpf(
+                game_root / "fms/tbp.kpf",
+                {"campaigninfo.json": json.dumps({"title": "The Black Parade"}).encode("utf-8")},
+            )
+            _make_kpf(
+                game_root / "mods/ae_neg.kpf",
+                {"modinfo.json": b"{}", "materials/eye.mtl": b""},
+            )
+            _make_kpf(
+                game_root / "mods/ae_lgc.kpf",
+                {"modinfo.json": b"{}", "sq_scripts/lgc.nut": b""},
+            )
+            _make_kpf(
+                game_root / "mods/tbp_ptbr.kpf",
+                {"modinfo.json": b"{}", "dbmods/fix.dml": b"DML1"},
+            )
+            (game_root / "local/menu").mkdir(parents=True)
+            (game_root / "local/menu/mcm.rml").write_text("<rml/>", encoding="utf-8")
+
+            ini_path = cfg_dir / "cam_mod.ini"
+            cfg_path = cfg_dir / "cam_user.cfg"
+            ini_orig = "uber_mod_path ./res+kpf:/ubermod\r\nmod_path kpf:/mods/t1rsfx+kpf:/mods/t1fixed\r\n"
+            cfg_orig = "mod_path kpf:/mods/t1rsfx+kpf:/mods/t1fixed\r\n"
+            ini_path.write_bytes(ini_orig.encode("utf-8"))
+            cfg_path.write_bytes(cfg_orig.encode("utf-8"))
+            (staging / "filemap.txt").write_text("", encoding="utf-8")
+
+            entries = [
+                types.SimpleNamespace(name="[VIP]_separator", enabled=True, is_separator=True),
+                types.SimpleNamespace(name="NoEnemyGlow", enabled=True, is_separator=False),
+                types.SimpleNamespace(name="General_separator", enabled=True, is_separator=True),
+                types.SimpleNamespace(name="LightGem", enabled=True, is_separator=False),
+                types.SimpleNamespace(name="[VIP: The Black Parade]_separator", enabled=True, is_separator=True),
+                types.SimpleNamespace(name="TBP_PTBR", enabled=True, is_separator=False),
+            ]
+            rows = [
+                ("mods/ae_neg.kpf", "NoEnemyGlow"),
+                ("mods/ae_lgc.kpf", "LightGem"),
+                ("mods/tbp_ptbr.kpf", "TBP_PTBR"),
+            ]
+
+            game = tr.ThiefRemasteredGame()
+            game._game_path = game_root
+            game._staging_path = staging
+            game._active_profile_dir = profile_dir
+            game.set_prefix_path(pfx_dir.parent)
+
+            steam_mod = sys.modules["Utils.launchers.steam"]
+            logs: list[str] = []
+            with (
+                mock.patch.object(tr, "read_modlist", return_value=entries),
+                mock.patch("Utils.filegraph.deploy.legacy_rows", return_value=rows),
+                mock.patch.object(steam_mod, "steam_launch_options", return_value=""),
+                mock.patch.object(steam_mod, "add_steam_launch_option", return_value="added") as add_opt,
+            ):
+                game.deploy(log_fn=logs.append)
+                game.post_deploy(log_fn=logs.append)
+
+            add_opt.assert_called_once_with("4200960", "-local")
+            warnings = game.pop_deploy_warnings()
+            self.assertTrue(any("tbp_ptbr.kpf" in w and ".dml/.nut" in w for w in warnings))
+            ini_text = ini_path.read_text(encoding="utf-8")
+            self.assertIn("uber_mod_path kpf:/mods/ae_neg+./res+kpf:/ubermod", ini_text)
+            self.assertIn(
+                "mod_path kpf:/mods/ae_neg+kpf:/mods/ae_lgc+*kpf:/mods/tbp_ptbr+kpf:/mods/t1rsfx+kpf:/mods/t1fixed",
+                ini_text,
+            )
+            cfg_text = cfg_path.read_text(encoding="utf-8")
+            self.assertIn(
+                "mod_path kpf:/mods/ae_neg+kpf:/mods/ae_lgc+*kpf:/mods/tbp_ptbr+kpf:/mods/t1rsfx+kpf:/mods/t1fixed",
+                cfg_text,
+            )
+
+            lua_path = game_root / tr.LUA_HOOK_REL
+            self.assertTrue(lua_path.is_file())
+            lua_text = lua_path.read_text(encoding="utf-8")
+            self.assertIn('"the black parade"', lua_text)
+            self.assertIn('"tbp"', lua_text)
+            self.assertIn('"kpf:/mods/tbp_ptbr"', lua_text)
+
+            # Non-blocking restore returns configs cleanly and removes generated modscript.lua,
+            # while leaving existing MCM files intact.
+            with mock.patch.object(tr, "read_modlist", return_value=entries):
+                game.restore(log_fn=logs.append)
+
+            self.assertEqual(ini_path.read_bytes().decode("utf-8"), ini_orig)
+            self.assertEqual(cfg_path.read_bytes().decode("utf-8"), cfg_orig)
+            self.assertFalse(lua_path.exists())
+            self.assertTrue((game_root / "local/menu/mcm.rml").is_file())
+
+    def test_deploy_respects_disabled_vip_and_lua_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugin_dir = root / "plugin"
+            plugin_dir.mkdir()
+            (plugin_dir / "settings.json").write_text(
+                json.dumps(
+                    {
+                        "manage_mod_path": True,
+                        "manage_vip_uber_mod_path": False,
+                        "manage_campaign_lua_hook": False,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            game_root = root / "game"
+            staging = root / "staging"
+            profile_dir = staging / "profiles/default"
+            pfx_dir = root / "compatdata/4200960/pfx"
+            cfg_dir = pfx_dir / tr.SAVED_GAMES_REL
+            (game_root / "mods").mkdir(parents=True)
+            (staging / "mods").mkdir(parents=True)
+            profile_dir.mkdir(parents=True)
+            cfg_dir.mkdir(parents=True)
+            (staging / "filemap.txt").write_text("", encoding="utf-8")
+            (cfg_dir / "cam_mod.ini").write_text(
+                "uber_mod_path ./res+kpf:/ubermod\nmod_path kpf:/mods/t1rsfx\n",
+                encoding="utf-8",
+            )
+            (cfg_dir / "cam_user.cfg").write_text(
+                "mod_path kpf:/mods/t1rsfx\n",
+                encoding="utf-8",
+            )
+
+            entries = [
+                types.SimpleNamespace(name="[VIP]_separator", enabled=True, is_separator=True),
+                types.SimpleNamespace(name="NoEnemyGlow", enabled=True, is_separator=False),
+            ]
+            rows = [("mods/ae_neg.kpf", "NoEnemyGlow")]
+
+            game = tr.ThiefRemasteredGame()
+            game._game_path = game_root
+            game._staging_path = staging
+            game._active_profile_dir = profile_dir
+            game.set_prefix_path(pfx_dir.parent)
+
+            with (
+                mock.patch.object(tr, "PLUGIN_DIR", plugin_dir),
+                mock.patch.object(tr, "read_modlist", return_value=entries),
+                mock.patch("Utils.filegraph.deploy.legacy_rows", return_value=rows),
+            ):
+                game.deploy()
+
+            ini_text = (cfg_dir / "cam_mod.ini").read_text(encoding="utf-8")
+            self.assertEqual(
+                ini_text,
+                "uber_mod_path ./res+kpf:/ubermod\nmod_path kpf:/mods/ae_neg+kpf:/mods/t1rsfx\n",
+            )
+            self.assertFalse((game_root / tr.LUA_HOOK_REL).exists())
 
 
 if __name__ == "__main__":

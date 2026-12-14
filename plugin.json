@@ -2,7 +2,7 @@
   "api_version": 1,
   "id": "thief_remastered_handler",
   "name": "Thief: The Dark Project Remastered Handler",
-  "description": "Python game handler for Thief: The Dark Project Remastered with automatic FM/mod .kpf routing, cam_user.cfg mod_path load-order syncing, and Steam/Heroic -local launch checks.",
+  "description": "Python game handler for Thief: The Dark Project Remastered with automatic FM/mod .kpf routing, cam_mod.ini + cam_user.cfg mod_path syncing, [VIP] uber_mod_path priority, shared modscript.lua campaign hooks, and Steam/Heroic -local launch checks.",
   "version": "0.1.0",
   "author": "Aftonstjarna",
   "min_manager_version": "2.6.5",
@@ -16,8 +16,22 @@
   "settings": [
     {
       "key": "manage_mod_path",
-      "label": "Sync cam_user.cfg mod_path on deploy",
-      "description": "Automatically activate and order deployed mods/*.kpf packs in cam_user.cfg based on your AMM modlist priority, while preserving stock retail packs (t1rsfx, thiefee, t1fixed) and manually added entries.",
+      "label": "Sync cam_mod.ini and cam_user.cfg mod_path on deploy",
+      "description": "Automatically enable and order deployed mods/*.kpf packs in both cam_mod.ini and cam_user.cfg based on your AMM modlist priority so mods work immediately without enabling them in-game, while preserving stock retail packs (t1rsfx, thiefee, t1fixed, ttm_hd) and manually added entries.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "manage_vip_uber_mod_path",
+      "label": "Sync [VIP] mods to cam_mod.ini uber_mod_path",
+      "description": "Promote mods placed under a [VIP] separator into uber_mod_path in cam_mod.ini so their assets override the active fan mission (checks VIP .kpf archives for .dml/.nut double-execution risks).",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "manage_campaign_lua_hook",
+      "label": "Install shared Lua hook for VIP & campaign profiles",
+      "description": "Maintain a non-destructive marker block inside local/menu/lua/modscript.lua for live in-game campaign profile switching and cooperative thief._vip_providers sharing, compatible with MCM and third-party hooks.",
       "type": "boolean",
       "default": true
     },
@@ -31,7 +45,7 @@
     {
       "key": "check_local_launch_arg",
       "label": "Check Steam/Heroic -local launch option",
-      "description": "When mods deploy files under local/ (such as MCM or custom RML menus), check for the -local launch option and add it automatically when Steam is closed.",
+      "description": "When mods deploy files under local/ (such as MCM, custom RML menus, or the shared Lua hook), check for the -local launch option and add it automatically when Steam is closed.",
       "type": "boolean",
       "default": true
     }
