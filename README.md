@@ -34,7 +34,7 @@ Organize your AMM modlist using standard separators to assign VIP or campaign sc
 When VIP or campaign separators are active, the injected block initializes a cooperative provider table on the persistent `thief` object so multiple Lua integrations (AMM, standalone VIP bridges, or MCM toggles) can contribute VIP entries without overwriting each other's `uber_mod_path`:
 
 - `thief._vip_register_provider(id, fn)` — Registers a callback `fn(campaign_name, rows)` that returns a list of VIP paths (such as `{"kpf:/mods/my_pack"}` or `{"./ubermods/my_pack"}`).
-- `thief._vip_apply(campaign_name, rows_opt)` — Gathers paths from all registered providers in order, confirms each `.kpf` or `workshop:<id>` entry is enabled in `shock2_mods`, appends `./res` and `kpf:/ubermod`, checks the `255`-byte cap, and updates `uber_mod_path` via `kex.execute`.
+- `thief._vip_apply(campaign_name, rows_opt)` — Gathers paths from all registered providers in order, confirms each `.kpf` or `workshop:<id>` entry is enabled in `shock2_mods`, appends `./res` and `kpf:/ubermod`, and updates `uber_mod_path` via `kex.execute`.
 
 On restore or folder clean, only the `AMM_THIEF_CONTEXT` marker block is stripped from `local/menu/lua/modscript.lua`, leaving any external Lua code intact.
 

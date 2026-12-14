@@ -71,7 +71,6 @@ LUA_HOOK_BEGIN = "-- >>> AMM_THIEF_CONTEXT_BEGIN >>>"
 LUA_HOOK_END = "-- <<< AMM_THIEF_CONTEXT_END <<<"
 UBER_MOD_BASE_TOKENS = ("./res", "kpf:/ubermod")
 KEX_COMBINED_PATH_LIMIT = 63
-KEX_UBER_MOD_PATH_BYTE_LIMIT = 255
 BASE_CAMPAIGN_ALIASES = (
     "thief: the dark project",
     "the dark project",
@@ -619,15 +618,9 @@ def sync_cam_mod_ini(
         _set_token_line(lines, uber_idx_cur, new_uber_line, eol)
         recorded_vip = [s.lower() for s in vip_list]
 
-    # Check KEX path caps on combined mod_path + uber_mod_path entries.
+    # Check KEX path entry cap on combined mod_path + uber_mod_path entries.
     final_mod_tokens = parse_mod_path_line("".join(lines))[2]
     final_uber_tokens = parse_uber_mod_path_line("".join(lines))[2]
-    uber_value_bytes = len("+".join(final_uber_tokens).encode("utf-8"))
-    if uber_value_bytes > KEX_UBER_MOD_PATH_BYTE_LIMIT:
-        _log(
-            f"WARN: Thief Remastered uber_mod_path is {uber_value_bytes} UTF-8 bytes "
-            f"(KEX limit is {KEX_UBER_MOD_PATH_BYTE_LIMIT}); reduce [VIP] mods."
-        )
     combined_count = len(final_mod_tokens) + len(final_uber_tokens)
     if combined_count > KEX_COMBINED_PATH_LIMIT:
         _log(
@@ -1047,7 +1040,6 @@ def render_shared_lua_hook(plan: dict) -> str:
         "                push_tok(\"./res\", rows)",
         "                push_tok(\"kpf:/ubermod\", rows)",
         "                local chain = table.concat(combined, \"+\")",
-        "                if #chain > 255 then error(\"uber_mod_path exceeds 255 bytes\") end",
         "                kex.execute(\"set uber_mod_path \" .. chain)",
         "                log(\"VIP \" .. tostring(campaign_name or \"default\") .. \" \" .. chain)",
         "            end",

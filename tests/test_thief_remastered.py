@@ -595,7 +595,7 @@ class TestCamModIniSync(unittest.TestCase):
                 log_fn=logs.append,
             )
             joined = "\n".join(logs)
-            self.assertIn("KEX limit is 255", joined)
+            self.assertNotIn("255", joined)
             self.assertIn("limit is 63", joined)
 
 
