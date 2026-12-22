@@ -212,20 +212,47 @@ def resolve_prefix_root(prefix: Path | None) -> Path | None:
     return prefix
 
 
-def resolve_cam_user_cfg(prefix: Path | None) -> Path | None:
-    """Return the cam_user.cfg path inside a Proton/Wine prefix, or None."""
+def resolve_saved_games_dir(prefix: Path | None) -> Path | None:
+    """Return the Saved Games/Nightdive Studios/Thief Remastered directory in a Proton/Wine prefix."""
     root = resolve_prefix_root(prefix)
     if root is None:
         return None
-    return root / CAM_USER_CFG_REL
+    steam_dir = root / SAVED_GAMES_REL
+    if steam_dir.is_dir():
+        return steam_dir
+    users_dir = root / "drive_c" / "users"
+    if users_dir.is_dir():
+        skip_names = {"public", "default", "default user", "all users"}
+        first_existing: Path | None = None
+        for entry in sorted(users_dir.iterdir(), key=lambda p: p.name.lower()):
+            if not entry.is_dir() or entry.name.lower() in skip_names:
+                continue
+            cand = entry / "Saved Games" / "Nightdive Studios" / "Thief Remastered"
+            if not cand.is_dir():
+                continue
+            if (cand / "cam_mod.ini").is_file() or (cand / "cam_user.cfg").is_file():
+                return cand
+            if first_existing is None:
+                first_existing = cand
+        if first_existing is not None:
+            return first_existing
+    return steam_dir
+
+
+def resolve_cam_user_cfg(prefix: Path | None) -> Path | None:
+    """Return the cam_user.cfg path inside a Proton/Wine prefix, or None."""
+    saved_dir = resolve_saved_games_dir(prefix)
+    if saved_dir is None:
+        return None
+    return saved_dir / "cam_user.cfg"
 
 
 def resolve_cam_mod_ini(prefix: Path | None) -> Path | None:
     """Return the cam_mod.ini path inside a Proton/Wine prefix, or None."""
-    root = resolve_prefix_root(prefix)
-    if root is None:
+    saved_dir = resolve_saved_games_dir(prefix)
+    if saved_dir is None:
         return None
-    return root / CAM_MOD_INI_REL
+    return saved_dir / "cam_mod.ini"
 
 
 def extract_mod_slug(token: str) -> str | None:
@@ -1897,6 +1924,17 @@ class ThiefRemasteredGame(ProfileVFSGameMixin, BaseGame):
                 return (
                     "Launch Thief: The Dark Project Remastered with -local so mods under "
                     "local/ load. Add -local to Heroic Game Arguments (Settings -> Advanced)."
+                )
+
+            root = self._effective_deploy_root()
+            if root is not None and (
+                (root / "Galaxy64.dll").is_file() or any(root.glob("goggame-*.info"))
+            ):
+                return (
+                    "Launch Thief: The Dark Project Remastered with -local so mods under "
+                    "local/ (such as MCM) load. In GOG Galaxy, add -local under "
+                    "Configure -> Custom executables / arguments; for standalone GOG "
+                    "shortcuts, add -local to the shortcut Target."
                 )
         except Exception as exc:
             _log(f"Thief Remastered: -local launch-options check skipped ({exc})")

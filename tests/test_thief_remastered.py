@@ -926,6 +926,37 @@ class TestEndToEndDeployAndRestore(unittest.TestCase):
             )
             self.assertFalse((game_root / tr.LUA_HOOK_REL).exists())
 
+    def test_resolve_saved_games_dir_finds_non_steam_wine_user(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pfx = Path(tmp) / "winepfx"
+            for skipped in ("Public", "Default"):
+                (pfx / "drive_c/users" / skipped / "Saved Games/Nightdive Studios/Thief Remastered").mkdir(parents=True)
+            empty_user = pfx / "drive_c/users/alice/Saved Games/Nightdive Studios/Thief Remastered"
+            empty_user.mkdir(parents=True)
+            gog_user = pfx / "drive_c/users/player/Saved Games/Nightdive Studios/Thief Remastered"
+            gog_user.mkdir(parents=True)
+            (gog_user / "cam_mod.ini").write_text("mod_path kpf:/mods/t1rsfx\n", encoding="utf-8")
+
+            self.assertEqual(tr.resolve_saved_games_dir(pfx), gog_user)
+            self.assertEqual(tr.resolve_cam_mod_ini(pfx), gog_user / "cam_mod.ini")
+            self.assertEqual(tr.resolve_cam_user_cfg(pfx), gog_user / "cam_user.cfg")
+
+    def test_external_launch_warns_for_standalone_gog_install(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game_root = Path(tmp) / "gog_game"
+            game_root.mkdir()
+            (game_root / "goggame-1477689565.info").write_text("{}", encoding="utf-8")
+            game = tr.ThiefRemasteredGame()
+            game._game_path = game_root
+            with (
+                mock.patch("Utils.executables.launch.game_is_steam_install", return_value=False),
+                mock.patch("Utils.executables.launch.game_is_heroic_install", return_value=False),
+            ):
+                warn = game._external_launch_missing_local(lambda _m: None)
+            self.assertIsNotNone(warn)
+            self.assertIn("GOG Galaxy", warn)
+            self.assertIn("-local", warn)
+
 
 if __name__ == "__main__":
     unittest.main()
