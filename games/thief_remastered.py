@@ -1917,14 +1917,21 @@ class ThiefRemasteredGame(ProfileVFSGameMixin, BaseGame):
                 added = [arg for arg in missing if results[arg]]
                 if added:
                     _log(
-                        f"Thief Remastered: added {' '.join(added)} to Heroic Game Arguments."
+                        f"Thief Remastered: added {' '.join(added)} to Heroic Game Arguments "
+                        "- restart Heroic (or re-save Game Settings) if Heroic is currently running."
                     )
-                if results.get("-local", True):
-                    return None
-                return (
-                    "Launch Thief: The Dark Project Remastered with -local so mods under "
-                    "local/ load. Add -local to Heroic Game Arguments (Settings -> Advanced)."
-                )
+                if not results.get("-local", True):
+                    return (
+                        "Launch Thief: The Dark Project Remastered with -local so mods under "
+                        "local/ load. Add -local to Heroic Game Arguments (Settings -> Advanced)."
+                    )
+                if "-local" in added:
+                    return (
+                        "Added -local to Heroic Game Arguments so mods under local/ (such as MCM) "
+                        "load. If Heroic is currently running, restart Heroic (or open and re-save "
+                        "the game's settings) before launching so it reloads the updated config."
+                    )
+                return None
 
             root = self._effective_deploy_root()
             if root is not None and (

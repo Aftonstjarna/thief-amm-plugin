@@ -957,6 +957,30 @@ class TestEndToEndDeployAndRestore(unittest.TestCase):
             self.assertIn("GOG Galaxy", warn)
             self.assertIn("-local", warn)
 
+    def test_external_launch_warns_to_restart_heroic_after_adding_local(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            game_root = Path(tmp) / "heroic_game"
+            game_root.mkdir()
+            game = tr.ThiefRemasteredGame()
+            game._game_path = game_root
+            fake_heroic = types.SimpleNamespace(
+                heroic_launcher_args=lambda _names: "",
+                add_heroic_launcher_arg=lambda _names, _arg: True,
+            )
+            logs: list[str] = []
+            with (
+                mock.patch("Utils.executables.launch.game_is_steam_install", return_value=False),
+                mock.patch("Utils.executables.launch.game_is_heroic_install", return_value=True),
+                mock.patch("Utils.executables.launch.heroic_app_names_for_launch", return_value=["1477689565"]),
+                mock.patch.dict("sys.modules", {"Utils.launchers.heroic": fake_heroic}),
+            ):
+                warn = game._external_launch_missing_local(logs.append)
+            self.assertIsNotNone(warn)
+            self.assertIn("Heroic", warn)
+            self.assertIn("restart", warn.lower())
+            self.assertIn("-local", warn)
+            self.assertTrue(any("restart Heroic" in line for line in logs))
+
 
 if __name__ == "__main__":
     unittest.main()
