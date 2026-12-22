@@ -3,7 +3,7 @@
   "id": "thief_remastered_handler",
   "name": "Thief: The Dark Project Remastered Handler",
   "description": "Python game handler for Thief: The Dark Project Remastered with automatic FM/mod .kpf routing, cam_mod.ini + cam_user.cfg mod_path syncing, [VIP] uber_mod_path priority, shared modscript.lua campaign hooks, and Steam/Heroic -local launch checks.",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "author": "Aftonstjarna",
   "min_manager_version": "2.6.5",
   "ui": "stdio",

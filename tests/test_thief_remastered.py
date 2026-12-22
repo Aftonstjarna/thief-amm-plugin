@@ -227,7 +227,7 @@ class TestManifestAndContract(unittest.TestCase):
         self.assertTrue(handler_path.is_file())
         self.assertEqual(handler_path.suffix, ".py")
 
-        self.assertEqual(data["version"], "0.1.0")
+        self.assertEqual(data["version"], "1.0.0")
         self.assertEqual(len(data["settings"]), 5)
         self.assertEqual({s["key"] for s in data["settings"]}, set(tr.SETTINGS_DEFAULTS.keys()))
         for setting in data["settings"]:

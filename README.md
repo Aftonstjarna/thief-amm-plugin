@@ -2,8 +2,6 @@
 
 A Manager Plugin for [Amethyst Mod Manager](https://github.com/ChrisDKN/Amethyst-Mod-Manager) (`>= 2.6.5`) that registers a Python game handler for **Thief: The Dark Project Remastered** (`Thief1Remastered.exe`, Steam App ID `4200960`).
 
-> **Status:** Implemented and verified with isolated unit tests; full in-app deployment and launch testing inside Amethyst Mod Manager is pending human confirmation.
->
 > *Developed with AI coding assistance.*
 
 ## What this plugin adds
@@ -56,7 +54,7 @@ Your existing staged mods, profiles, and game path settings stay intact. If you 
 
 ## Manual installation
 
-Extract `thief_remastered_handler-0.1.0.zip` directly into Amethyst's `Plugins/` directory so `Plugins/thief_remastered_handler/plugin.json` exists (or copy `plugin.json`, `main.py`, `LICENSE`, `README.md`, and `games/` from source into `Plugins/thief_remastered_handler/`), then restart Amethyst:
+Extract `thief_remastered_handler-1.0.0.zip` directly into Amethyst's `Plugins/` directory so `Plugins/thief_remastered_handler/plugin.json` exists (or copy `plugin.json`, `main.py`, `LICENSE`, `README.md`, and `games/` from source into `Plugins/thief_remastered_handler/`), then restart Amethyst:
 
 - **Flatpak:**
   `~/.var/app/io.github.Amethyst.ModManager/config/AmethystModManager/Plugins/thief_remastered_handler/`
@@ -83,7 +81,7 @@ Configure options under **Plugins → Browse plugins… → Settings…**:
 
 ## Changelog
 
-### v0.1.0
+### v1.0.0
 - Initial release of the Python game handler plugin for Amethyst Mod Manager (`>= 2.6.5`).
 - Smart loose `.kpf` routing into `fms/` or `mods/` on install.
 - Authoritative `cam_mod.ini` + `cam_user.cfg` `mod_path` syncing preserving stock retail packs (`t1rsfx`, `thiefee`, `t1fixed`, `ttm_hd`), Workshop entries, and manual edits.
